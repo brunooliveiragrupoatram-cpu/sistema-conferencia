@@ -5,9 +5,6 @@ import pandas as pd
 import qrcode
 import streamlit as st
 
-# ==========================================
-# CONFIGURAÇÃO DA PÁGINA
-# ==========================================
 st.set_page_config(
     page_title="Conferência de volumes Gaja",
     page_icon="📦",
@@ -26,9 +23,6 @@ if "codigo_input" not in st.session_state:
 if "ultimo_codigo_processado" not in st.session_state:
     st.session_state["ultimo_codigo_processado"] = ""
 
-# ==========================================
-# ESTILOS EM TELA CHEIA (100% ALTURA DO COLETOR)
-# ==========================================
 CSS_ESTILOS = """
 <style>
 header[data-testid="stHeader"], #MainMenu, footer {
@@ -155,9 +149,6 @@ label[data-testid="stWidgetLabel"] {
 st.markdown(CSS_ESTILOS, unsafe_allow_html=True)
 
 
-# ==========================================
-# FUNÇÕES AUXILIARES E BASE DE DADOS
-# ==========================================
 def gerar_qrcode(url):
     qr = qrcode.QRCode(
         version=1,
@@ -313,18 +304,12 @@ def ao_limpar_clicado():
     st.session_state["ultimo_codigo_processado"] = ""
 
 
-# ==========================================
-# INICIALIZAÇÃO
-# ==========================================
 try:
     inicializar_banco()
 except Exception as e:
     st.error(f"Erro ao inicializar o banco de dados: {e}")
     st.stop()
 
-# ==========================================
-# CONTEÚDO PRINCIPAL
-# ==========================================
 if st.session_state["aba_atual"] == "Leitura":
 
     with st.container():
@@ -486,9 +471,6 @@ elif st.session_state["aba_atual"] == "Opcoes":
             qr_img = gerar_qrcode(url_app)
             st.image(qr_img, width=150)
 
-# ==========================================
-# RODAPÉ FIXO NA BASE DA TELA
-# ==========================================
 with st.container():
     st.markdown(
         '<div class="titulo-rodape">📦 Conferência de volumes Gaja</div>',
@@ -510,4 +492,7 @@ with st.container():
             st.rerun()
 
     with col_nav3:
-        btn_tipo3 = "primary" if st.session_state["aba_atual"] == "Opcoes" else "secondary
+        btn_tipo3 = "primary" if st.session_state["aba_atual"] == "Opcoes" else "secondary"
+        if st.button("⚙️ Opções", use_container_width=True, type=btn_tipo3):
+            st.session_state["aba_atual"] = "Opcoes"
+            st.rerun()
