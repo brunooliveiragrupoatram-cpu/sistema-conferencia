@@ -20,8 +20,8 @@ if "aba_atual" not in st.session_state:
 if "codigo_input" not in st.session_state:
     st.session_state["codigo_input"] = ""
 
-if "ultimo_codigo_processado" not in st.session_state:
-    st.session_state["ultimo_codigo_processado"] = ""
+if "resultado_exibicao" not in st.session_state:
+    st.session_state["resultado_exibicao"] = None
 
 CSS_ESTILOS = """
 <style>
@@ -200,7 +200,6 @@ def inicializar_banco():
         df = pd.read_excel(ARQUIVO_EXCEL)
         df.columns = df.columns.str.strip()
 
-        # Mapeamento flexível para aceitar colunas antigas ou novas (XML)
         col_ean = "Cod de barras XML" if "Cod de barras XML" in df.columns else "NFe.infNFe.det.prod.cEAN"
         col_prod = "Código do Produto" if "Código do Produto" in df.columns else "NFe.infNFe.det.prod.cProd"
         col_desc = "Descrição do Produto" if "Descrição do Produto" in df.columns else "NFe.infNFe.det.prod.xProd"
@@ -310,9 +309,43 @@ def resetar_conferencia():
         os.remove(BANCO_DADOS)
 
 
+def processar_leitura_automatica():
+    codigo_bruto = st.session_state.get("codigo_input", "").strip()
+    # Limpa imediatamente a caixa de texto para o próximo bipe
+    st.session_state["codigo_input"] = ""
+
+    if not codigo_bruto:
+        return
+
+    produto = buscar_produto(codigo_bruto)
+    if produto:
+        baixar_volume(codigo_bruto)
+        produto_atualizado = buscar_produto(codigo_bruto)
+        cod_produto, desc_produto, vol_totais, vol_conferidos = produto_atualizado
+        st.session_state["resultado_exibicao"] = {
+            "tipo": "cadastrado",
+            "cod_barras": codigo_bruto,
+            "cod_produto": cod_produto,
+            "desc_produto": desc_produto,
+            "vol_totais": vol_totais,
+            "vol_conferidos": vol_conferidos,
+        }
+    elif codigo_bruto.isdigit() and (5 <= len(codigo_bruto) <= 14):
+        registrar_novo_produto_avulso(codigo_bruto)
+        st.session_state["resultado_exibicao"] = {
+            "tipo": "avulso",
+            "cod_barras": codigo_bruto,
+        }
+    else:
+        st.session_state["resultado_exibicao"] = {
+            "tipo": "invalido",
+            "cod_barras": codigo_bruto,
+        }
+
+
 def ao_limpar_clicado():
     st.session_state["codigo_input"] = ""
-    st.session_state["ultimo_codigo_processado"] = ""
+    st.session_state["resultado_exibicao"] = None
 
 
 try:
@@ -324,35 +357,28 @@ except Exception as e:
 if st.session_state["aba_atual"] == "Leitura":
 
     with st.container():
-        codigo_lido = st.text_input(
+        st.text_input(
             "🔍 Leitura de Código de Barras:",
             placeholder="PASSE O LEITOR AQUI...",
             key="codigo_input",
+            on_change=processar_leitura_automatica,
         )
         st.button(
-            "❌ Limpar",
+            "❌ Limpar Tela",
             use_container_width=True,
             on_click=ao_limpar_clicado,
         )
 
-    if codigo_lido:
-        codigo_limpo = codigo_lido.strip()
+    res = st.session_state.get("resultado_exibicao")
 
-        if st.session_state["ultimo_codigo_processado"] != codigo_limpo:
-            produto = buscar_produto(codigo_limpo)
-            if produto:
-                baixar_volume(codigo_limpo)
-            elif codigo_limpo.isdigit() and (5 <= len(codigo_limpo) <= 14):
-                registrar_novo_produto_avulso(codigo_limpo)
-            st.session_state["ultimo_codigo_processado"] = codigo_limpo
-
-        produto_atualizado = buscar_produto(codigo_limpo)
-
-        if produto_atualizado:
-            cod_produto, desc_produto, vol_totais, vol_conferidos = produto_atualizado
+    if res:
+        if res["tipo"] == "cadastrado":
+            cod_produto = res["cod_produto"]
+            desc_produto = res["desc_produto"]
+            vol_totais = res["vol_totais"]
+            vol_conferidos = res["vol_conferidos"]
             pct = int((vol_conferidos / vol_totais) * 100) if vol_totais > 0 else 0
 
-            # Destaque especial quando o produto da planilha possui apenas 1 volume
             if vol_totais == 1:
                 texto_volume = "1 Volume"
                 texto_status = "✅ Código Encontrado (1 Volume)"
@@ -371,33 +397,34 @@ if st.session_state["aba_atual"] == "Leitura":
                 '<div class="barra-progresso-fundo">'
                 f'<div class="barra-progresso-preenchimento" style="width: {pct}%;"></div>'
                 '</div>'
-                f'<div class="txt-codigo-produto">Cód: {cod_produto}</div>'
+                f'<div class="txt-codigo-produto">Cód: {cod_produto} | EAN: {res["cod_barras"]}</div>'
                 f'{desc_html}'
                 f'<div class="txt-produto-encontrado">{texto_status}</div>'
                 '</div>'
             )
             st.markdown(html_card, unsafe_allow_html=True)
+
+        elif res["tipo"] == "avulso":
+            html_avulso = (
+                '<div class="card-resultado">'
+                '<div class="lbl-volumes">Quantidade de Volumes</div>'
+                '<div class="val-volumes">1 Volume</div>'
+                '<div class="barra-progresso-fundo">'
+                '<div class="barra-progresso-preenchimento" style="width: 100%;"></div>'
+                '</div>'
+                f'<div class="txt-codigo-produto">Cód: AVULSO-{res["cod_barras"]}</div>'
+                '<div class="txt-descricao-produto">PRODUTO AVULSO (NÃO CADASTRADO)</div>'
+                '</div>'
+            )
+            st.markdown(html_avulso, unsafe_allow_html=True)
+
         else:
-            if codigo_limpo.isdigit() and (5 <= len(codigo_limpo) <= 14):
-                html_avulso = (
-                    '<div class="card-resultado">'
-                    '<div class="lbl-volumes">Quantidade de Volumes</div>'
-                    '<div class="val-volumes">1 Volume</div>'
-                    '<div class="barra-progresso-fundo">'
-                    '<div class="barra-progresso-preenchimento" style="width: 100%;"></div>'
-                    '</div>'
-                    f'<div class="txt-codigo-produto">Cód: AVULSO-{codigo_limpo}</div>'
-                    '<div class="txt-descricao-produto">PRODUTO AVULSO (NÃO CADASTRADO)</div>'
-                    '</div>'
-                )
-                st.markdown(html_avulso, unsafe_allow_html=True)
-            else:
-                html_erro = (
-                    '<div class="card-resultado" style="border-color: #d32f2f; background-color: #ffebee;">'
-                    '<div style="font-size: 18px; color: #c62828; font-weight: bold;">❌ Código inválido!</div>'
-                    '</div>'
-                )
-                st.markdown(html_erro, unsafe_allow_html=True)
+            html_erro = (
+                '<div class="card-resultado" style="border-color: #d32f2f; background-color: #ffebee;">'
+                f'<div style="font-size: 18px; color: #c62828; font-weight: bold;">❌ Código inválido: {res["cod_barras"]}</div>'
+                '</div>'
+            )
+            st.markdown(html_erro, unsafe_allow_html=True)
     else:
         html_aguardando = (
             '<div class="card-resultado">'
@@ -406,21 +433,46 @@ if st.session_state["aba_atual"] == "Leitura":
         )
         st.markdown(html_aguardando, unsafe_allow_html=True)
 
+    # FOCO CONTÍNUO SEM BLOQUEAR LEITOR INFRAVERMELHO + AUTO-ENVIO
     JS_COLETOR = """
     <script>
-        function configurarInputColetor() {
+        (function() {
             var doc = window.parent.document;
-            var input = doc.querySelector('input[placeholder="PASSE O LEITOR AQUI..."]');
-            if (input && doc.activeElement !== input) {
+            var timerEnvio = null;
+
+            function configurarInput() {
+                var input = doc.querySelector('input[placeholder="PASSE O LEITOR AQUI..."]');
+                if (!input) return;
+
                 input.setAttribute('inputmode', 'none');
-                input.setAttribute('readonly', 'readonly');
-                input.focus();
-                setTimeout(function() {
-                    input.removeAttribute('readonly');
-                }, 50);
+
+                if (doc.activeElement !== input) {
+                    input.focus();
+                }
+
+                if (!input.dataset.listenerAdicionado) {
+                    input.dataset.listenerAdicionado = "true";
+                    input.addEventListener('input', function() {
+                        clearTimeout(timerEnvio);
+                        if (input.value.trim().length >= 5) {
+                            timerEnvio = setTimeout(function() {
+                                var enterEvent = new KeyboardEvent('keydown', {
+                                    key: 'Enter',
+                                    code: 'Enter',
+                                    keyCode: 13,
+                                    which: 13,
+                                    bubbles: true
+                                });
+                                input.dispatchEvent(enterEvent);
+                            }, 180);
+                        }
+                    });
+                }
             }
-        }
-        setInterval(configurarInputColetor, 400);
+
+            configurarInput();
+            setInterval(configurarInput, 300);
+        })();
     </script>
     """
     st.components.v1.html(JS_COLETOR, height=0)
@@ -475,7 +527,7 @@ elif st.session_state["aba_atual"] == "Opcoes":
 
         if st.button("🔄 Reiniciar Toda a Conferência", use_container_width=True):
             resetar_conferencia()
-            st.session_state["ultimo_codigo_processado"] = ""
+            st.session_state["resultado_exibicao"] = None
             st.session_state["codigo_input"] = ""
             st.success("Conferência reiniciada!")
             st.rerun()
