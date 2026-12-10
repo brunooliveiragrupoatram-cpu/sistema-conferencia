@@ -169,6 +169,127 @@ def conectar_bd():
     return sqlite3.connect(BANCO_DADOS)
 
 
+def limpar_codigo_barra(valor):
+    if pd.isna(valor):
+        return ""
+    s = str(valor).strip()
+    if s.endswith(".0"):
+        s = s[:-2]
+    return s.strip()
+
+
+def encontrar_coluna(df, candidatos):
+    mapa_lower = {str(col).strip().lower(): col for col in df.columns}
+    for cand in candidatos:
+        chave = cand.strip().lower()
+        if chave in mapa_lower:
+            return mapa_lower[chave]
+    return None
+
+
+def carregar_excel_no_banco(conn):
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM conferencia")
+
+    if not os.path.exists(ARQUIVO_EXCEL):
+        st.error(f"Arquivo '{ARQUIVO_EXCEL}' não encontrado!")
+        st.stop()
+
+    df = pd.read_excel(ARQUIVO_EXCEL)
+    df.columns = [str(c).strip() for c in df.columns]
+
+    col_ean = encontrar_coluna(
+        df,
+        [
+            "Cod de barras XML",
+            "Codigo de barras XML",
+            "Código de Barras",
+            "EAN",
+            "cEAN",
+            "NFe.infNFe.det.prod.cEAN",
+        ],
+    )
+    col_prod = encontrar_coluna(
+        df,
+        [
+            "Código do Produto",
+            "Codigo do Produto",
+            "Cod Produto",
+            "cProd",
+            "NFe.infNFe.det.prod.cProd",
+        ],
+    )
+    col_desc = encontrar_coluna(
+        df,
+        [
+            "Descrição do Produto",
+            "Descricao do Produto",
+            "Descricao",
+            "Descrição",
+            "xProd",
+            "NFe.infNFe.det.prod.xProd",
+        ],
+    )
+    col_vols = encontrar_coluna(
+        df,
+        [
+            "Volumes",
+            "Total de Volumes",
+            "Qtde Volumes",
+            "Qtd Volumes",
+            "Quantidade de Volumes",
+        ],
+    )
+
+    if not col_ean or not col_vols:
+        st.error(
+            f"Colunas obrigatórias não encontradas na planilha. Colunas disponíveis: {list(df.columns)}"
+        )
+        st.stop()
+
+    for _, row in df.iterrows():
+        ean = limpar_codigo_barra(row[col_ean])
+        if not ean or ean.lower() == "nan":
+            continue
+
+        cod_prod = limpar_codigo_barra(row[col_prod]) if col_prod else ean
+        desc = ""
+        if col_desc and pd.notna(row[col_desc]):
+            desc = str(row[col_desc]).strip()
+
+        vol_num = pd.to_numeric(row[col_vols], errors="coerce")
+        vols = int(vol_num) if pd.notna(vol_num) and int(vol_num) > 0 else 1
+
+        # Se o mesmo EAN aparecer mais de uma vez na planilha, soma os volumes totais
+        cursor.execute(
+            "SELECT volumes_totais, descricao_produto FROM conferencia WHERE cod_barras = ?",
+            (ean,),
+        )
+        existente = cursor.fetchone()
+        if existente:
+            novo_total = int(existente[0]) + vols
+            desc_final = existente[1] if existente[1] else desc
+            cursor.execute(
+                """
+                UPDATE conferencia
+                SET volumes_totais = ?, descricao_produto = ?
+                WHERE cod_barras = ?
+                """,
+                (novo_total, desc_final, ean),
+            )
+        else:
+            cursor.execute(
+                """
+                INSERT INTO conferencia 
+                (cod_barras, cod_produto, descricao_produto, volumes_totais, volumes_conferidos)
+                VALUES (?, ?, ?, ?, 0)
+                """,
+                (ean, cod_prod, desc, vols),
+            )
+
+    conn.commit()
+
+
 def inicializar_banco():
     conn = conectar_bd()
     cursor = conn.cursor()
@@ -194,48 +315,7 @@ def inicializar_banco():
 
     cursor.execute("SELECT COUNT(*) FROM conferencia")
     if cursor.fetchone()[0] == 0:
-        if not os.path.exists(ARQUIVO_EXCEL):
-            st.error(f"Arquivo '{ARQUIVO_EXCEL}' não encontrado!")
-            st.stop()
-
-        df = pd.read_excel(ARQUIVO_EXCEL)
-        df.columns = df.columns.str.strip()
-
-        col_ean = "Cod de barras XML" if "Cod de barras XML" in df.columns else "NFe.infNFe.det.prod.cEAN"
-        col_prod = "Código do Produto" if "Código do Produto" in df.columns else "NFe.infNFe.det.prod.cProd"
-        col_desc = "Descrição do Produto" if "Descrição do Produto" in df.columns else "NFe.infNFe.det.prod.xProd"
-        col_vols = "Volumes" if "Volumes" in df.columns else "Total de Volumes"
-
-        df[col_ean] = df[col_ean].astype(str).str.replace(".0", "", regex=False).str.strip()
-        df[col_vols] = pd.to_numeric(df[col_vols], errors="coerce").fillna(1).astype(int)
-
-        tem_descricao = col_desc in df.columns
-
-        for _, row in df.iterrows():
-            ean = row[col_ean]
-            if not ean or ean.lower() == "nan":
-                continue
-
-            desc = ""
-            if tem_descricao and pd.notna(row[col_desc]):
-                desc = str(row[col_desc]).strip()
-
-            vols = max(1, int(row[col_vols]))
-
-            cursor.execute(
-                """
-                INSERT OR REPLACE INTO conferencia 
-                (cod_barras, cod_produto, descricao_produto, volumes_totais, volumes_conferidos)
-                VALUES (?, ?, ?, ?, 0)
-                """,
-                (
-                    ean,
-                    str(row[col_prod]).replace(".0", "").strip(),
-                    desc,
-                    vols,
-                ),
-            )
-        conn.commit()
+        carregar_excel_no_banco(conn)
     conn.close()
 
 
@@ -306,12 +386,13 @@ def obter_todos_produtos():
 
 
 def resetar_conferencia():
-    if os.path.exists(BANCO_DADOS):
-        os.remove(BANCO_DADOS)
+    conn = conectar_bd()
+    carregar_excel_no_banco(conn)
+    conn.close()
 
 
 def processar_leitura_automatica():
-    codigo_bruto = st.session_state.get("codigo_input", "").strip()
+    codigo_bruto = limpar_codigo_barra(st.session_state.get("codigo_input", ""))
     st.session_state["codigo_input"] = ""
 
     if not codigo_bruto:
@@ -359,15 +440,21 @@ if st.session_state["aba_atual"] == "Leitura":
     with st.container():
         st.text_input(
             "🔍 Leitura de Código de Barras:",
-            placeholder="PASSE O LEITOR AQUI...",
+            placeholder="PASSE O LEITOR OU DIGITE + ENTER...",
             key="codigo_input",
             on_change=processar_leitura_automatica,
         )
-        st.button(
-            "❌ Limpar Tela",
-            use_container_width=True,
-            on_click=ao_limpar_clicado,
-        )
+        col_a, col_b = st.columns(2)
+        with col_a:
+            if st.button("✅ Confirmar", use_container_width=True):
+                processar_leitura_automatica()
+                st.rerun()
+        with col_b:
+            st.button(
+                "❌ Limpar",
+                use_container_width=True,
+                on_click=ao_limpar_clicado,
+            )
 
     res = st.session_state.get("resultado_exibicao")
 
@@ -433,40 +520,34 @@ if st.session_state["aba_atual"] == "Leitura":
         )
         st.markdown(html_aguardando, unsafe_allow_html=True)
 
-    # FOCO ESTÁVEL SEM RE-RENDER CONTÍNUO (ELIMINA O PULO DA TELA)
+    # PERMITE DIGITAR LIVREMENTE SEM APAGAR CEDO + AUTO-ENVIA APENAS LEITURA RÁPIDA DE LEITOR
     JS_COLETOR = """
     <script>
         (function() {
             var doc = window.parent.document;
-            var timerEnvio = null;
+            var timerLeitor = null;
+            var ultimoTempoTecla = 0;
 
-            function inicializarInputEstavel() {
-                var input = doc.querySelector('input[placeholder="PASSE O LEITOR AQUI..."]');
+            function inicializarInputLivre() {
+                var input = doc.querySelector('input[placeholder="PASSE O LEITOR OU DIGITE + ENTER..."]');
                 if (!input) return;
 
                 if (doc.activeElement !== input) {
                     input.focus({ preventScroll: true });
                 }
 
-                if (!input.dataset.estavelConfigurado) {
-                    input.dataset.estavelConfigurado = "true";
+                if (!input.dataset.livreConfigurado) {
+                    input.dataset.livreConfigurado = "true";
 
-                    // Só devolve o foco se o usuário tocar fora (e não em um botão)
-                    input.addEventListener('blur', function() {
-                        setTimeout(function() {
-                            var ativo = doc.activeElement;
-                            if (!ativo || (ativo.tagName !== 'BUTTON' && ativo.tagName !== 'INPUT')) {
-                                input.focus({ preventScroll: true });
-                            }
-                        }, 150);
-                    });
+                    input.addEventListener('keydown', function(e) {
+                        var agora = Date.now();
+                        var intervalo = agora - ultimoTempoTecla;
+                        ultimoTempoTecla = agora;
 
-                    // Dispara Enter automaticamente após 150ms da leitura infravermelha
-                    input.addEventListener('input', function() {
-                        clearTimeout(timerEnvio);
-                        var valor = input.value.trim();
-                        if (valor.length >= 5) {
-                            timerEnvio = setTimeout(function() {
+                        // Se for leitura rápida de leitor (intervalo curto < 45ms entre teclas)
+                        clearTimeout(timerLeitor);
+                        if (intervalo < 45 && input.value.trim().length >= 6) {
+                            timerLeitor = setTimeout(function() {
                                 var enterEvent = new KeyboardEvent('keydown', {
                                     key: 'Enter',
                                     code: 'Enter',
@@ -475,13 +556,13 @@ if st.session_state["aba_atual"] == "Leitura":
                                     bubbles: true
                                 });
                                 input.dispatchEvent(enterEvent);
-                            }, 150);
+                            }, 160);
                         }
                     });
                 }
             }
 
-            setTimeout(inicializarInputEstavel, 150);
+            setTimeout(inicializarInputLivre, 150);
         })();
     </script>
     """
@@ -535,11 +616,11 @@ elif st.session_state["aba_atual"] == "Opcoes":
     with st.container():
         st.markdown("**⚙️ Configurações**")
 
-        if st.button("🔄 Reiniciar Toda a Conferência", use_container_width=True):
+        if st.button("🔄 Reiniciar e Reimportar Planilha", use_container_width=True):
             resetar_conferencia()
             st.session_state["resultado_exibicao"] = None
             st.session_state["codigo_input"] = ""
-            st.success("Conferência reiniciada!")
+            st.success("Planilha reimportada e conferência reiniciada!")
             st.rerun()
 
         url_app = st.text_input(
