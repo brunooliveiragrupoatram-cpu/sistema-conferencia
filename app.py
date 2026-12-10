@@ -199,17 +199,28 @@ def inicializar_banco():
 
         df = pd.read_excel(ARQUIVO_EXCEL)
         df.columns = df.columns.str.strip()
-        col_barras = df["Cod de barras XML"].astype(str)
-        df["Cod de barras XML"] = col_barras.str.replace(".0", "", regex=False).str.strip()
-        col_vol = pd.to_numeric(df["Volumes"], errors="coerce")
-        df["Volumes"] = col_vol.fillna(0).astype(int)
 
-        tem_descricao = "Descrição do Produto" in df.columns
+        # Mapeamento flexível para aceitar colunas antigas ou novas (XML)
+        col_ean = "Cod de barras XML" if "Cod de barras XML" in df.columns else "NFe.infNFe.det.prod.cEAN"
+        col_prod = "Código do Produto" if "Código do Produto" in df.columns else "NFe.infNFe.det.prod.cProd"
+        col_desc = "Descrição do Produto" if "Descrição do Produto" in df.columns else "NFe.infNFe.det.prod.xProd"
+        col_vols = "Volumes" if "Volumes" in df.columns else "Total de Volumes"
+
+        df[col_ean] = df[col_ean].astype(str).str.replace(".0", "", regex=False).str.strip()
+        df[col_vols] = pd.to_numeric(df[col_vols], errors="coerce").fillna(1).astype(int)
+
+        tem_descricao = col_desc in df.columns
 
         for _, row in df.iterrows():
+            ean = row[col_ean]
+            if not ean or ean.lower() == "nan":
+                continue
+
             desc = ""
-            if tem_descricao and pd.notna(row["Descrição do Produto"]):
-                desc = str(row["Descrição do Produto"]).strip()
+            if tem_descricao and pd.notna(row[col_desc]):
+                desc = str(row[col_desc]).strip()
+
+            vols = max(1, int(row[col_vols]))
 
             cursor.execute(
                 """
@@ -218,10 +229,10 @@ def inicializar_banco():
                 VALUES (?, ?, ?, ?, 0)
                 """,
                 (
-                    row["Cod de barras XML"],
-                    str(row["Código do Produto"]).strip(),
+                    ean,
+                    str(row[col_prod]).replace(".0", "").strip(),
                     desc,
-                    row["Volumes"],
+                    vols,
                 ),
             )
         conn.commit()
@@ -341,6 +352,14 @@ if st.session_state["aba_atual"] == "Leitura":
             cod_produto, desc_produto, vol_totais, vol_conferidos = produto_atualizado
             pct = int((vol_conferidos / vol_totais) * 100) if vol_totais > 0 else 0
 
+            # Destaque especial quando o produto da planilha possui apenas 1 volume
+            if vol_totais == 1:
+                texto_volume = "1 Volume"
+                texto_status = "✅ Código Encontrado (1 Volume)"
+            else:
+                texto_volume = f"{vol_conferidos} de {vol_totais}"
+                texto_status = "✅ Produto Encontrado"
+
             desc_html = ""
             if desc_produto:
                 desc_html = f'<div class="txt-descricao-produto">{desc_produto}</div>'
@@ -348,13 +367,13 @@ if st.session_state["aba_atual"] == "Leitura":
             html_card = (
                 '<div class="card-resultado">'
                 '<div class="lbl-volumes">Quantidade de Volumes</div>'
-                f'<div class="val-volumes">{vol_conferidos} de {vol_totais}</div>'
+                f'<div class="val-volumes">{texto_volume}</div>'
                 '<div class="barra-progresso-fundo">'
                 f'<div class="barra-progresso-preenchimento" style="width: {pct}%;"></div>'
                 '</div>'
                 f'<div class="txt-codigo-produto">Cód: {cod_produto}</div>'
                 f'{desc_html}'
-                '<div class="txt-produto-encontrado">✅ Produto Encontrado</div>'
+                f'<div class="txt-produto-encontrado">{texto_status}</div>'
                 '</div>'
             )
             st.markdown(html_card, unsafe_allow_html=True)
