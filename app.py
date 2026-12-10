@@ -79,6 +79,13 @@ st.markdown(
         font-weight: bold;
         color: #0066cc;
         margin-top: 4px !important;
+        margin-bottom: 2px !important;
+    }
+    .txt-descricao-produto {
+        font-size: 15px !important;
+        font-weight: bold;
+        color: #333333;
+        margin-top: 2px !important;
         margin-bottom: 4px !important;
     }
     
@@ -129,10 +136,21 @@ def inicializar_banco():
         CREATE TABLE IF NOT EXISTS conferencia (
             cod_barras TEXT PRIMARY KEY,
             cod_produto TEXT,
+            descricao_produto TEXT,
             volumes_totais INTEGER,
             volumes_conferidos INTEGER
         )
     """)
+
+    # Garante compatibilidade caso o banco antigo exista sem a coluna descricao_produto
+    cursor.execute("PRAGMA table_info(conferencia)")
+    colunas = [info[1] for info in cursor.fetchall()]
+    if "descricao_produto" not in colunas:
+        cursor.execute(
+            "ALTER TABLE conferencia ADD COLUMN descricao_produto TEXT DEFAULT ''"
+        )
+        conn.commit()
+
     cursor.execute("SELECT COUNT(*) FROM conferencia")
     if cursor.fetchone()[0] == 0:
         if not os.path.exists(ARQUIVO_EXCEL):
@@ -151,16 +169,24 @@ def inicializar_banco():
             pd.to_numeric(df["Volumes"], errors="coerce").fillna(0).astype(int)
         )
 
+        tem_descricao = "Descrição do Produto" in df.columns
+
         for _, row in df.iterrows():
+            desc = (
+                str(row["Descrição do Produto"]).strip()
+                if tem_descricao and pd.notna(row["Descrição do Produto"])
+                else ""
+            )
             cursor.execute(
                 """
                 INSERT OR REPLACE INTO conferencia 
-                (cod_barras, cod_produto, volumes_totais, volumes_conferidos)
-                VALUES (?, ?, ?, 0)
+                (cod_barras, cod_produto, descricao_produto, volumes_totais, volumes_conferidos)
+                VALUES (?, ?, ?, ?, 0)
             """,
                 (
                     row["Cod de barras XML"],
-                    str(row["Código do Produto"]),
+                    str(row["Código do Produto"]).strip(),
+                    desc,
                     row["Volumes"],
                 ),
             )
@@ -172,7 +198,7 @@ def buscar_produto(cod_barras):
     conn = conectar_bd()
     cursor = conn.cursor()
     cursor.execute(
-        "SELECT cod_produto, volumes_totais, volumes_conferidos FROM conferencia WHERE cod_barras = ?",
+        "SELECT cod_produto, descricao_produto, volumes_totais, volumes_conferidos FROM conferencia WHERE cod_barras = ?",
         (cod_barras,),
     )
     resultado = cursor.fetchone()
@@ -185,10 +211,10 @@ def registrar_novo_produto_avulso(cod_barras):
     cursor = conn.cursor()
     cursor.execute(
         """
-        INSERT OR REPLACE INTO conferencia (cod_barras, cod_produto, volumes_totais, volumes_conferidos)
-        VALUES (?, ?, 1, 1)
+        INSERT OR REPLACE INTO conferencia (cod_barras, cod_produto, descricao_produto, volumes_totais, volumes_conferidos)
+        VALUES (?, ?, ?, 1, 1)
     """,
-        (cod_barras, f"AVULSO-{cod_barras}"),
+        (cod_barras, f"AVULSO-{cod_barras}", "PRODUTO AVULSO (NÃO CADASTRADO)"),
     )
     conn.commit()
     conn.close()
@@ -216,6 +242,7 @@ def obter_todos_produtos():
         SELECT 
             cod_barras AS [Código de Barras],
             cod_produto AS [Código do Produto],
+            descricao_produto AS [Descrição do Produto],
             volumes_conferidos || '/' || volumes_totais AS [Progresso (Conferido/Total)],
             CASE 
                 WHEN volumes_conferidos = 0 THEN '🔴 Não iniciado'
@@ -284,7 +311,9 @@ if st.session_state["aba_atual"] == "Leitura":
         produto_atualizado = buscar_produto(codigo_limpo)
 
         if produto_atualizado:
-            cod_produto, vol_totais, vol_conferidos = produto_atualizado
+            cod_produto, desc_produto, vol_totais, vol_conferidos = (
+                produto_atualizado
+            )
 
             st.metric(
                 label="Quantidade de Volumes",
@@ -299,6 +328,11 @@ if st.session_state["aba_atual"] == "Leitura":
                 f'<div class="txt-codigo-produto">Código do Produto: {cod_produto}</div>',
                 unsafe_allow_html=True,
             )
+            if desc_produto:
+                st.markdown(
+                    f'<div class="txt-descricao-produto">Descrição: {desc_produto}</div>',
+                    unsafe_allow_html=True,
+                )
             st.markdown(
                 '<div class="txt-produto-encontrado">✅ Produto Encontrado</div>',
                 unsafe_allow_html=True,
@@ -311,23 +345,25 @@ if st.session_state["aba_atual"] == "Leitura":
                     f'<div class="txt-codigo-produto">Código do Produto: AVULSO-{codigo_limpo}</div>',
                     unsafe_allow_html=True,
                 )
+                st.markdown(
+                    '<div class="txt-descricao-produto">Descrição: PRODUTO AVULSO (NÃO CADASTRADO)</div>',
+                    unsafe_allow_html=True,
+                )
             else:
                 st.error("❌ Código digitado/lido está incorreto ou é inválido!")
 
-    # SOLUÇÃO DE FOCO VIA JAVASCRIPT DIRETO NO DOCUMENTO PAI
+    # FOCO VIA JAVASCRIPT DIRETO NO DOCUMENTO PAI
     st.components.v1.html(
         """
         <script>
             function focarNoInput() {
                 var doc = window.parent.document;
-                // Busca a caixa de texto pelo placeholder
                 var input = doc.querySelector('input[placeholder="PASSE O LEITOR AQUI..."]');
                 if (input) {
                     input.focus();
                 }
             }
 
-            // Tenta focar em múltiplos intervalos para garantir após a re-renderização do Streamlit
             setTimeout(focarNoInput, 50);
             setTimeout(focarNoInput, 200);
             setTimeout(focarNoInput, 500);
@@ -351,7 +387,7 @@ elif st.session_state["aba_atual"] == "Status":
 
     with col_busca:
         busca_filtro = st.text_input(
-            "🔎 Pesquisar por código ou EAN:",
+            "🔎 Pesquisar por código, descrição ou EAN:",
             placeholder="Digite para filtrar...",
             key="busca_filtro_key",
         )
@@ -368,6 +404,9 @@ elif st.session_state["aba_atual"] == "Status":
     if busca_filtro:
         df_produtos = df_produtos[
             df_produtos["Código do Produto"]
+            .astype(str)
+            .str.contains(busca_filtro, case=False)
+            | df_produtos["Descrição do Produto"]
             .astype(str)
             .str.contains(busca_filtro, case=False)
             | df_produtos["Código de Barras"]
