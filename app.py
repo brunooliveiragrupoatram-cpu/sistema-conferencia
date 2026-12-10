@@ -15,7 +15,6 @@ st.set_page_config(
 ARQUIVO_EXCEL = "Programa conferencia.xlsx"
 BANCO_DADOS = "conferencia.db"
 
-# Estados de sessão
 if "aba_atual" not in st.session_state:
     st.session_state["aba_atual"] = "Leitura"
 
@@ -26,7 +25,7 @@ if "ultimo_codigo_processado" not in st.session_state:
     st.session_state["ultimo_codigo_processado"] = ""
 
 # ==========================================
-# ESTILOS COMPACTOS
+# ESTILOS COMPACTOS PARA TELA DE COLETOR
 # ==========================================
 st.markdown(
     """
@@ -35,22 +34,17 @@ st.markdown(
     #MainMenu { visibility: hidden; }
     footer { visibility: hidden; }
     
+    /* Reduz ao máximo as margens superiores e inferiores */
     .block-container {
-        padding-top: 0.5rem !important;
-        padding-bottom: 1rem !important;
-        padding-left: 1rem !important;
-        padding-right: 1rem !important;
+        padding-top: 0.3rem !important;
+        padding-bottom: 4.5rem !important;
+        padding-left: 0.6rem !important;
+        padding-right: 0.6rem !important;
     }
 
-    .titulo-rodape {
-        font-size: 13px !important;
-        font-weight: bold;
-        color: #1b5e20 !important;
-        margin-top: 10px !important;
-        margin-bottom: 10px !important;
-        text-align: center;
-        border-top: 1px solid #e0e0e0;
-        padding-top: 6px;
+    /* Compacta o espaço entre elementos do Streamlit */
+    div[data-testid="stVerticalBlock"] {
+        gap: 0.35rem !important;
     }
 
     div[data-baseweb="input"] {
@@ -58,48 +52,72 @@ st.markdown(
         border-radius: 6px !important;
     }
     div[data-baseweb="input"] input {
-        font-size: 18px !important;
+        font-size: 16px !important;
         font-weight: bold !important;
-        padding: 8px 10px !important;
+        padding: 5px 8px !important;
+        height: 36px !important;
     }
     label[data-testid="stWidgetLabel"] {
-        font-size: 15px !important;
+        font-size: 13px !important;
         font-weight: bold !important;
-        margin-bottom: 2px !important;
+        margin-bottom: 0px !important;
     }
 
     .txt-produto-encontrado {
-        font-size: 13px !important;
+        font-size: 12px !important;
         color: #2e7d32;
         font-weight: bold;
-        margin-top: 2px !important;
+        margin: 0px !important;
     }
     .txt-codigo-produto {
-        font-size: 14px !important;
+        font-size: 13px !important;
         font-weight: bold;
         color: #0066cc;
-        margin-top: 4px !important;
-        margin-bottom: 2px !important;
+        margin: 0px !important;
     }
     .txt-descricao-produto {
-        font-size: 15px !important;
+        font-size: 13px !important;
         font-weight: bold;
-        color: #333333;
-        margin-top: 2px !important;
-        margin-bottom: 4px !important;
+        color: #222222;
+        line-height: 1.2 !important;
+        margin: 0px !important;
     }
     
     div[data-testid="stMetric"] { padding: 0px !important; }
     div[data-testid="stMetricValue"] {
-        font-size: 24px !important;
+        font-size: 20px !important;
         color: #1b5e20 !important;
         font-weight: bold !important;
+        line-height: 1.1 !important;
     }
-    div[data-testid="stMetricLabel"] { font-size: 13px !important; }
+    div[data-testid="stMetricLabel"] { 
+        font-size: 12px !important; 
+        margin-bottom: 0px !important;
+    }
     .stButton button {
-        padding: 8px 12px !important;
-        font-size: 15px !important;
+        padding: 4px 8px !important;
+        font-size: 13px !important;
         font-weight: bold !important;
+        min-height: 34px !important;
+    }
+
+    /* Barra de navegação fixa no fundo da tela do coletor */
+    .nav-rodape-container {
+        position: fixed;
+        bottom: 0;
+        left: 0;
+        width: 100%;
+        background-color: #ffffff;
+        border-top: 1px solid #d0d0d0;
+        padding: 4px 6px;
+        z-index: 9999;
+    }
+    .titulo-rodape {
+        font-size: 11px !important;
+        font-weight: bold;
+        color: #1b5e20 !important;
+        text-align: center;
+        margin-bottom: 3px !important;
     }
     </style>
 """,
@@ -142,7 +160,6 @@ def inicializar_banco():
         )
     """)
 
-    # Garante compatibilidade caso o banco antigo exista sem a coluna descricao_produto
     cursor.execute("PRAGMA table_info(conferencia)")
     colunas = [info[1] for info in cursor.fetchall()]
     if "descricao_produto" not in colunas:
@@ -283,7 +300,6 @@ except Exception as e:
 # ==========================================
 if st.session_state["aba_atual"] == "Leitura":
 
-    # Campo de texto nativo com chave fixa
     codigo_lido = st.text_input(
         "🔍 Leitura de Código de Barras:",
         placeholder="PASSE O LEITOR AQUI...",
@@ -296,7 +312,6 @@ if st.session_state["aba_atual"] == "Leitura":
         on_click=ao_limpar_clicado,
     )
 
-    # Processamento de Volumes
     if codigo_lido:
         codigo_limpo = codigo_lido.strip()
 
@@ -325,12 +340,12 @@ if st.session_state["aba_atual"] == "Leitura":
             st.progress(porcentagem)
 
             st.markdown(
-                f'<div class="txt-codigo-produto">Código do Produto: {cod_produto}</div>',
+                f'<div class="txt-codigo-produto">Cód: {cod_produto}</div>',
                 unsafe_allow_html=True,
             )
             if desc_produto:
                 st.markdown(
-                    f'<div class="txt-descricao-produto">Descrição: {desc_produto}</div>',
+                    f'<div class="txt-descricao-produto">{desc_produto}</div>',
                     unsafe_allow_html=True,
                 )
             st.markdown(
@@ -342,55 +357,56 @@ if st.session_state["aba_atual"] == "Leitura":
                 st.metric(label="Quantidade de Volumes", value="1 Volume")
                 st.progress(1.0)
                 st.markdown(
-                    f'<div class="txt-codigo-produto">Código do Produto: AVULSO-{codigo_limpo}</div>',
+                    f'<div class="txt-codigo-produto">Cód: AVULSO-{codigo_limpo}</div>',
                     unsafe_allow_html=True,
                 )
                 st.markdown(
-                    '<div class="txt-descricao-produto">Descrição: PRODUTO AVULSO (NÃO CADASTRADO)</div>',
+                    '<div class="txt-descricao-produto">PRODUTO AVULSO (NÃO CADASTRADO)</div>',
                     unsafe_allow_html=True,
                 )
             else:
-                st.error("❌ Código digitado/lido está incorreto ou é inválido!")
+                st.error("❌ Código inválido!")
 
-    # FOCO VIA JAVASCRIPT DIRETO NO DOCUMENTO PAI
+    # BLOQUEIA TECLADO VIRTUAL (inputmode="none") E MANTÉM FOCO NO LEITOR
     st.components.v1.html(
         """
         <script>
-            function focarNoInput() {
+            function configurarInputColetor() {
                 var doc = window.parent.document;
                 var input = doc.querySelector('input[placeholder="PASSE O LEITOR AQUI..."]');
                 if (input) {
+                    // Impede o teclado virtual do Android de abrir, mas aceita leitor óptico e teclas físicas
+                    input.setAttribute('inputmode', 'none');
                     input.focus();
                 }
             }
 
-            setTimeout(focarNoInput, 50);
-            setTimeout(focarNoInput, 200);
-            setTimeout(focarNoInput, 500);
+            setTimeout(configurarInputColetor, 50);
+            setTimeout(configurarInputColetor, 200);
+            setTimeout(configurarInputColetor, 500);
         </script>
         """,
         height=0,
     )
 
 elif st.session_state["aba_atual"] == "Status":
-    st.subheader("📋 Status dos Produtos Cadastrados")
+    st.markdown("**📋 Status dos Produtos**")
 
     df_produtos = obter_todos_produtos()
-    col_filtros, col_busca = st.columns([1, 1])
 
-    with col_filtros:
-        filtro_status = st.radio(
-            "Filtrar por status:",
-            options=["Todos", "Pendentes 🟡🔴", "Concluídos 🟢"],
-            horizontal=True,
-        )
+    filtro_status = st.radio(
+        "Status:",
+        options=["Todos", "Pendentes 🟡🔴", "Concluídos 🟢"],
+        horizontal=True,
+        label_visibility="collapsed",
+    )
 
-    with col_busca:
-        busca_filtro = st.text_input(
-            "🔎 Pesquisar por código, descrição ou EAN:",
-            placeholder="Digite para filtrar...",
-            key="busca_filtro_key",
-        )
+    busca_filtro = st.text_input(
+        "Pesquisar:",
+        placeholder="🔎 Buscar código, descrição ou EAN...",
+        key="busca_filtro_key",
+        label_visibility="collapsed",
+    )
 
     if filtro_status == "Pendentes 🟡🔴":
         df_produtos = df_produtos[
@@ -417,36 +433,33 @@ elif st.session_state["aba_atual"] == "Status":
     df_exibicao = df_produtos.drop(
         columns=["volumes_conferidos", "volumes_totais"]
     )
-    st.dataframe(df_exibicao, use_container_width=True, hide_index=True)
+    st.dataframe(
+        df_exibicao, use_container_width=True, hide_index=True, height=260
+    )
 
 elif st.session_state["aba_atual"] == "Opcoes":
-    st.subheader("⚙️ Configurações e Ações")
+    st.markdown("**⚙️ Configurações**")
 
     if st.button("🔄 Reiniciar Toda a Conferência", use_container_width=True):
         resetar_conferencia()
         st.session_state["ultimo_codigo_processado"] = ""
         st.session_state["codigo_input"] = ""
-        st.success("Conferência reiniciada com sucesso!")
+        st.success("Conferência reiniciada!")
         st.rerun()
 
     st.markdown("---")
-    st.markdown("### 📲 Conectar outro Coletor")
     url_app = st.text_input(
-        "Link do sistema:",
+        "Link do sistema (QR Code):",
         placeholder="https://seu-sistema.streamlit.app",
         key="url_app_key",
     )
 
     if url_app:
         qr_img = gerar_qrcode(url_app)
-        st.image(
-            qr_img,
-            caption="Escanear com a câmera do coletor",
-            use_container_width=True,
-        )
+        st.image(qr_img, width=180)
 
 # ==========================================
-# RODAPÉ FIXO DE NAVEGAÇÃO
+# RODAPÉ DE NAVEGAÇÃO COMPACTO
 # ==========================================
 st.markdown(
     '<div class="titulo-rodape">📦 Conferência de volumes Gaja</div>',
