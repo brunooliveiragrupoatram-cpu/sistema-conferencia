@@ -30,18 +30,19 @@ header[data-testid="stHeader"], #MainMenu, footer {
     visibility: hidden !important;
 }
 html, body, [data-testid="stAppViewContainer"] {
-    height: 100vh !important;
-    max-height: 100vh !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
     overflow: hidden !important;
     margin: 0 !important;
     padding: 0 !important;
+    overscroll-behavior: none !important;
 }
 .block-container {
     display: flex !important;
     flex-direction: column !important;
     justify-content: space-between !important;
-    height: 100vh !important;
-    max-height: 100vh !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
     padding: 0.4rem 0.6rem !important;
     box-sizing: border-box !important;
 }
@@ -311,7 +312,6 @@ def resetar_conferencia():
 
 def processar_leitura_automatica():
     codigo_bruto = st.session_state.get("codigo_input", "").strip()
-    # Limpa imediatamente o campo para o próximo bipe
     st.session_state["codigo_input"] = ""
 
     if not codigo_bruto:
@@ -433,57 +433,55 @@ if st.session_state["aba_atual"] == "Leitura":
         )
         st.markdown(html_aguardando, unsafe_allow_html=True)
 
-    # COMPATIBILIDADE TOTAL COM MODO "FOCUS" DO COLETOR COMPEX
+    # FOCO ESTÁVEL SEM RE-RENDER CONTÍNUO (ELIMINA O PULO DA TELA)
     JS_COLETOR = """
     <script>
         (function() {
             var doc = window.parent.document;
             var timerEnvio = null;
 
-            function configurarInput() {
+            function inicializarInputEstavel() {
                 var input = doc.querySelector('input[placeholder="PASSE O LEITOR AQUI..."]');
                 if (!input) return;
 
-                // Garante que o atributo inputmode=none seja removido para o modo Focus do Compex funcionar
-                input.removeAttribute('inputmode');
-                input.removeAttribute('readonly');
-
                 if (doc.activeElement !== input) {
-                    input.focus();
+                    input.focus({ preventScroll: true });
                 }
 
-                if (!input.dataset.listenerFocusAdicionado) {
-                    input.dataset.listenerFocusAdicionado = "true";
-                    
-                    // Detecta tanto digitação rápida quanto colagem direta do modo Focus
+                if (!input.dataset.estavelConfigurado) {
+                    input.dataset.estavelConfigurado = "true";
+
+                    // Só devolve o foco se o usuário tocar fora (e não em um botão)
+                    input.addEventListener('blur', function() {
+                        setTimeout(function() {
+                            var ativo = doc.activeElement;
+                            if (!ativo || (ativo.tagName !== 'BUTTON' && ativo.tagName !== 'INPUT')) {
+                                input.focus({ preventScroll: true });
+                            }
+                        }, 150);
+                    });
+
+                    // Dispara Enter automaticamente após 150ms da leitura infravermelha
                     input.addEventListener('input', function() {
                         clearTimeout(timerEnvio);
                         var valor = input.value.trim();
                         if (valor.length >= 5) {
                             timerEnvio = setTimeout(function() {
-                                // Força o React/Streamlit a reconhecer o valor e enviar Enter
-                                var nativeInputValueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
-                                nativeInputValueSetter.call(input, valor);
-                                input.dispatchEvent(new Event('input', { bubbles: true }));
-                                
-                                setTimeout(function() {
-                                    var enterEvent = new KeyboardEvent('keydown', {
-                                        key: 'Enter',
-                                        code: 'Enter',
-                                        keyCode: 13,
-                                        which: 13,
-                                        bubbles: true
-                                    });
-                                    input.dispatchEvent(enterEvent);
-                                }, 30);
-                            }, 120);
+                                var enterEvent = new KeyboardEvent('keydown', {
+                                    key: 'Enter',
+                                    code: 'Enter',
+                                    keyCode: 13,
+                                    which: 13,
+                                    bubbles: true
+                                });
+                                input.dispatchEvent(enterEvent);
+                            }, 150);
                         }
                     });
                 }
             }
 
-            configurarInput();
-            setInterval(configurarInput, 250);
+            setTimeout(inicializarInputEstavel, 150);
         })();
     </script>
     """
