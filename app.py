@@ -311,7 +311,7 @@ def resetar_conferencia():
 
 def processar_leitura_automatica():
     codigo_bruto = st.session_state.get("codigo_input", "").strip()
-    # Limpa imediatamente a caixa de texto para o próximo bipe
+    # Limpa imediatamente o campo para o próximo bipe
     st.session_state["codigo_input"] = ""
 
     if not codigo_bruto:
@@ -433,7 +433,7 @@ if st.session_state["aba_atual"] == "Leitura":
         )
         st.markdown(html_aguardando, unsafe_allow_html=True)
 
-    # FOCO CONTÍNUO SEM BLOQUEAR LEITOR INFRAVERMELHO + AUTO-ENVIO
+    # COMPATIBILIDADE TOTAL COM MODO "FOCUS" DO COLETOR COMPEX
     JS_COLETOR = """
     <script>
         (function() {
@@ -444,34 +444,46 @@ if st.session_state["aba_atual"] == "Leitura":
                 var input = doc.querySelector('input[placeholder="PASSE O LEITOR AQUI..."]');
                 if (!input) return;
 
-                input.setAttribute('inputmode', 'none');
+                // Garante que o atributo inputmode=none seja removido para o modo Focus do Compex funcionar
+                input.removeAttribute('inputmode');
+                input.removeAttribute('readonly');
 
                 if (doc.activeElement !== input) {
                     input.focus();
                 }
 
-                if (!input.dataset.listenerAdicionado) {
-                    input.dataset.listenerAdicionado = "true";
+                if (!input.dataset.listenerFocusAdicionado) {
+                    input.dataset.listenerFocusAdicionado = "true";
+                    
+                    // Detecta tanto digitação rápida quanto colagem direta do modo Focus
                     input.addEventListener('input', function() {
                         clearTimeout(timerEnvio);
-                        if (input.value.trim().length >= 5) {
+                        var valor = input.value.trim();
+                        if (valor.length >= 5) {
                             timerEnvio = setTimeout(function() {
-                                var enterEvent = new KeyboardEvent('keydown', {
-                                    key: 'Enter',
-                                    code: 'Enter',
-                                    keyCode: 13,
-                                    which: 13,
-                                    bubbles: true
-                                });
-                                input.dispatchEvent(enterEvent);
-                            }, 180);
+                                // Força o React/Streamlit a reconhecer o valor e enviar Enter
+                                var nativeInputValueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+                                nativeInputValueSetter.call(input, valor);
+                                input.dispatchEvent(new Event('input', { bubbles: true }));
+                                
+                                setTimeout(function() {
+                                    var enterEvent = new KeyboardEvent('keydown', {
+                                        key: 'Enter',
+                                        code: 'Enter',
+                                        keyCode: 13,
+                                        which: 13,
+                                        bubbles: true
+                                    });
+                                    input.dispatchEvent(enterEvent);
+                                }, 30);
+                            }, 120);
                         }
                     });
                 }
             }
 
             configurarInput();
-            setInterval(configurarInput, 300);
+            setInterval(configurarInput, 250);
         })();
     </script>
     """
